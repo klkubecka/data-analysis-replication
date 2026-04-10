@@ -1,0 +1,438 @@
+---
+title: "data-analysis-replication"
+format: html
+editor_options: 
+  chunk_output_type: console
+---
+```{r}
+
+knitr::opts_chunk$set(
+  eval = TRUE, # run code in code chunks
+  echo = TRUE, # render output of code chunks
+  warning = TRUE, # do not suppress "warnings"
+  message = TRUE, # do not suppress "messages"
+  comment = "##", # prefix for comment lines
+  prompt = ">", # prefix for code lines
+  tidy = TRUE,
+  tidy.opts = list(blank = FALSE, width.cutoff = 75),
+  fig.path = "images/", # name of folder for images
+  fig.align = "center" # centers any images on the page
+)
+
+```
+## Introduction
+
+In this study the authors reviewed a large range of articles to better develop a nitrogen management system for crop plants. In the past studying nitrogen status in plants consisted of field sampling and laboratory analysis which can be time-consuming leading to a possible mismanagement of when to appropriately apply fertilizers to crops. To combat this the authors reviewed articles that study nitrogen status and yield status in various crop plants utilizing unmanned aerial devices (UAVs). With the affordability and availability of UAVs along with improving sensors the authors want to demonstrate that UAVs can better manage fertilizer use. The authors first started by collecting papers that used keywords such as "UAV", "Nitrogen", and "Yield" etc. They then went through a rigorous selection process to ensure that some papers weren't duplicated and that they followed the metrics for their study (removing papers that may have grown plants in greenhouses and removing papers that weren't in English). After this selection process the authors then finalized their data set to carry out they analysis.  The authors used Fishers Z transformation, utilizing R^2 values, to approximate the data to a normal distribution. To explore the plant moderator effects they used ordinary least squares regression and ANOVA to conduct their analysis. Based on the analysis the authors concluded that both Normalized Difference Vegetation Index (NDVI) and Normalized Difference Red Edge Index (NDRE) were both suitable measures for determining fertilizer prescription maps and nitrogen uptake assessments for crops (depending on what type of crop is being analyzed). 
+
+For this report I will be reanalyzing their assessments between nitrogen uptake and the two vegetation indexes (NDVI and NDRE, Figure 2). I will also replicate their analysis of Fisher Z values and the 95% confidence intervals they found (Figure 3) as well as their table of their linear model values (Table 2). I will also replicate the analysis done on wheat between yield and NDVI for wheat (figure 4). All figures and tables I will be replicating can be found in the "Visualization of Data" section in this report. I have also embedded the images of the figures next to my replication for easy side-by-side viewing.
+
+**Variable Names**:
+ - d: First sheet of Dataset.xlsx
+ 
+ - d_r: Third sheet of Dataset.xlsx
+ 
+ - crops: used as a dummy vector to hold "Wheat" and "Cotton" to further refine the data set to variables used in Figure 2.
+ 
+ - fig2data: Refined data set used in figure 2 analysis.
+ 
+ - nitrogen: Dummy varaible sued to filter data set to contain all the nitrogen variables used in the paper.
+ 
+ - nitrogen_data: Filtered data set only containing nitrogen variables.
+ 
+ - yield_data: Filtered data set only containing yield variables.
+ 
+ - n_crop: Data set containing Z values and 95% confidence intervals for crop nitrogen.
+ 
+ - n_stage: Data set containing Z values and 95% confidence intervals for nitrogen in stages of growth.
+ 
+ - n_stats_combined: Data set combining n_crop and n_stage for all nitrogen stats for crops and stage of growth.
+ 
+ - y_crop: Data set containing Z values and 95% confidence intervals for crop yields.
+ 
+ - y_stage: Data set containing Z values and 95% confidence intervals for yield in stages of growth.
+ 
+ - y_stats_combined:
+ 
+ - nitrogen_plot: Individual plot for nitrogen in crops and stages of growth.
+ 
+ - yield_plot: Individual plot for yield in crops and stages of growth.
+ 
+ - fig3plot: Final Figure 3 plot combining nitrogen and yield plots.
+ 
+ - wheatdata: Data set only containing NDVI for wheat.
+ 
+ - study_color: defining what colors should be used for papers in Figure 4 legend. 
+ 
+ - heading_plot_data: Data set with only "Heading" data used in plot.
+ 
+ - stem_plot_data: Data set with only "Stem ELongation" data used in plot.
+  
+ - till_plot_data: Data set with only "Tillering" data used in plot.
+ 
+ - all_time_plot: Plot combining all stages of growth (Flowering, Heading, Stem Elongation adn Tillering).
+ 
+ - heading_plot: Individual plot for only "Heading" data.
+ 
+ - stem_elongation_plot: Individual plot for only "Stem Elongation" data.
+ 
+ - till_plot: Individual plot for only "Tillering" data.
+ 
+ - fig4plot: Combined plots that create Figure 4.
+ 
+**Functions**:
+ - fisher_comp: Calculates Fisher Z values.
+ 
+ - stats: Calculates r values, Standard Error and the Lower and Upper ranges of 95% Confidence Intervals. 
+ 
+ -group_summary: Calculates, Estimates, Standard Error and p-values based on R^2 values. Also signifies level of significance based on p-value.
+ 
+
+```{r}
+# Packages used in the report
+library(tidyverse)
+library(readxl)
+library(gridExtra)
+library(patchwork)
+library(cowplot)
+
+```
+
+
+
+## Visualization of Data
+
+```{r}
+# Figure 2
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 2.png") 
+
+# Fisher Z equation
+#| out-width: "##%"
+knitr::include_graphics("images/Z Equation.png")
+
+# Figure 3
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 3.png")
+
+# Figure 4
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 4.png")
+
+# Table 2
+#| out-width: "##%"
+knitr::include_graphics("images/Table 2.png")
+
+```
+
+```{r}
+# For Figure 2 and figure 4, the first sheet of the excel file named "Dataset.xlsl" will be used for the analysis due to it containing the values for vegetation index. 
+d <- read_excel("data/Dataset.xlsx")
+
+# For Figure 3 and table 2 the third sheet of "Dataset.xlsx" named "Quantitatively analysis" is sued due to it containing R^2 values used for the Fihser Z and regression models.
+d_r <- read_excel("data/Dataset.xlsx", sheet = "Quantitatively analysis")
+
+head(d)
+head(d_r)
+```
+
+## Statistical Replication/Reanalysis
+
+# Figure 2 Code
+
+```{r}
+# Dummy vector used to designate which crops will be used in the recreation of Figure 2.
+crops <- c("Cotton", "Wheat") 
+
+# Further filtering the data set to only include rows with NDVI and NDRE data and then only for cotton and wheat. 
+fig2data <- d |>
+  filter(Index %in% c("NDVI Normalized difference vegetation index", "NDRE Normalized difference red edge index"), Crop %in% crops) 
+
+# Removing any missing variables from the N_uptake rows. (Removing NA's).
+fig2data <- fig2data |> filter(complete.cases(N_uptake))
+
+# Here I am mutating the ID column to align with the short form article name. I tried doing this for the Study column but each time I tried creating a plot with that column it would jsut print out the study names and not the actual figure. This was my way around that problem since each article has a unique ID. However this creates a discrepancy in the legend since it would be listed as ID and not Study.
+fig2data <- fig2data |>
+  mutate(Id = case_when(
+    Id == 2 ~ "Argento et al. (2021)",
+    Id == 3 ~ "Balester et al. (2017)",
+    Id == 31 ~ "Walsh et al. (2023)"))
+
+# Creating the Figure 2 plot with the Vegetation Index (index_value) on the x axis and nitrogen uptake on the y axis. The shape of each point is specified by which crop it is and the color is based on the article that data point come from. I then facet_wrap based on index to combine both individual plots to be in one plot. I then specify the axis titles used in the the plot and set the scales for the x and y variables to match the articles. 
+fig2plot <- ggplot(fig2data,
+                   aes(
+                     x = Index_value,
+                     y = N_uptake,
+                     shape = Crop,
+                     color = Id)) +
+  geom_point() +
+  facet_wrap(~ Index, ncol = 2) +
+  labs(title = "",
+       x = "Vegetation Index",
+       y = expression(N~Uptake~(kg~ha^{-1}))) +
+  scale_x_continuous(breaks = c(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)) +
+  scale_y_continuous(breaks = c(0, 100, 200, 300, 400, 500))
+  
+# Figure 2 replication
+fig2plot
+
+# Figure 2 from article
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 2.png")
+
+```
+
+# Figure 3 Code
+
+```{r}
+# Dummy variable containing all nitrogen values.
+nitrogen <- c("N uptake", "NNI", "Plant N Concentration", 
+                      "Leaf N Concentration", "Leaf N Content",
+                      "Leaf N Density", "Plant N Density", 
+                      "Canopy N Content", "Plant N Content",
+                      "Leaf N Accumulation", "Plant N Accumulation")
+
+# filtering out data from the third sheet in the excel file. One specifically for nitrogen values and the other for yield values. 
+nitrogen_data <- d_r |> filter(Traits %in% nitrogen)
+yield_data <- d_r |> filter(Traits == "Yield")
+
+# Custom function to calculate Fisher Z values. Utilizes the Fisher Z equation provided in the article. 
+fisher_comp <- function(data){
+  data |>
+    mutate(
+      r = sqrt(R2value),
+      fisher_z = 0.5 * log((1+r)/(1-r))
+    )
+}
+
+# Calculating Fisher Z values for each nitrogen specific values and yield specific values.
+nitrogen_data <- fisher_comp(nitrogen_data)
+yield_data <- fisher_comp(yield_data)
+
+# Function that uses the Fisher Z value to calculate r value (z_mean), Standard Error, and the 95% Confidence interval. Bases it based on the group variable (Crop or GrowthStage) and then labels the column as coming from a crop or growth stage.
+stats <- function(data, group_var, group_label){
+  data |>
+    group_by({{ group_var }}) |>
+    summarise(
+      z_mean = mean(fisher_z, na.rm = TRUE),
+      se = sd(fisher_z, na.rm = TRUE)/sqrt(n()),
+      .groups = "drop"
+    ) |>
+    mutate(
+      lower = z_mean - 1.96 * se,
+      upper = z_mean + 1.96 * se,
+      group = group_label) |>
+    rename(label = {{group_var}})
+}
+
+
+# Utilizing the function to find out Nitrogen Z values for individual crops and stages of growth. Then combining the two individual data sets to combine them using "bind_rows".
+n_crop <- stats(nitrogen_data, Crop, "Crop")
+n_stage <- stats(nitrogen_data, GrowthStage, "Growth Stage")
+n_stats_combined <- bind_rows(n_crop, n_stage)
+
+# Utilizing the function to find out Yield Z values for individual crops and stages of growth. Then combining the two individual data sets to combine them using "bind_rows".
+y_crop <- stats(yield_data, Crop, "Crop")
+y_stage <- stats(yield_data, GrowthStage, "Growth Stage")
+y_stats_combined <- bind_rows(y_crop, y_stage)
+
+# Generating an individual plot for nitrogen stats. with the Fisher Z on the x axis and then the Crop name or stage of growth on the y axis. xmin and xmax are used to define the lower and upper ranges for the individual 95% intervals. Geom_point is used to plot the Z values and the geom error bar is used to show the 95% confidence intervals.
+nitrogen_plot <- ggplot(n_stats_combined, aes(
+  x = z_mean,
+  y = reorder(label, z_mean),
+  xmin = lower,
+  xmax = upper,
+  color = group)) +
+  geom_point() +
+  scale_color_manual(values = c("Crop" = "black", "Growth Stage" = "red")) +
+  labs(x = "Fishers Z Effect Size", y = NULL) +
+  geom_errorbarh(height = 0)
+
+# Same process as the nitrogen plot but using the yield data.
+yield_plot <- ggplot(y_stats_combined, aes(
+  x = z_mean,
+  y = reorder(label, z_mean),
+  xmin = lower,
+  xmax = upper,
+  color = group)) +
+  geom_point() +
+  scale_color_manual(values = c("Crop" = "black", "Growth Stage" = "red")) +
+  labs(x = "FishersZ Effect Size", y = NULL) +
+  geom_errorbarh(height = 0)
+
+# Combining both plots into one plot like in the article. I did not align the variables to match the order as the article but the values for each variable look the same. 
+fig3plot <- wrap_plots(nitrogen_plot, yield_plot, ncol = 2)
+
+# Figure 3 replication
+fig3plot
+
+# Figure 3 from article
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 3.png")
+```
+
+# Figure 4 Code
+
+```{r}
+# Filtering original data set to only include values associate with NDVI and Wheat crops for Figure 4 analysis.  
+wheatdata <- d |> filter(Index == "NDVI Normalized difference vegetation index", Crop %in% "Wheat")
+
+
+# Same process as Figure 2, specifying the Id number of each article to be the short hand name on the artcile to match the legend in the article.
+wheatdata <- wheatdata |>
+  mutate(Id = case_when(
+    Id == 1 ~ "Almeida-Naunay et al. (2023)",
+    Id == 4 ~ "Benicasa et al. (2017)",
+    Id == 30 ~ "Walsh et al. (2022)",
+    Id == 31 ~ "Walsh et al. (2023)"
+  ))
+
+# Dummy variable used to match the article name to a specific color (I matched the colors used in the article by eye to an online resource).
+study_color = 
+  c("Almeida-Naunay et al. (2023)" = "coral", "Benicasa et al. (2017)" = "chartreuse4", 
+"Walsh et al. (2022)" = "cadetblue1", 
+"Walsh et al. (2023)" = "darkorchid1")
+
+# For the next 3 lines of code I am filtering the wheatdata to include values only associated with specific Times (i.e Heading, Stem Elongation and Tillering). Although flowering is included in the plot containing all time stages, it does not get an individual plot since the authors only created individual plots for times that had more than one article. 
+heading_plot_data <- wheatdata |>
+  filter(Time == "Heading")
+
+stem_plot_data <- wheatdata |>
+  filter(Time == "Stem Elongation")
+
+till_plot_data <- wheatdata |>
+  filter(Time == "Tillering")
+
+# Generating the first plot which includes all the time points. The shape of the points is determined by time and the color is based on which article the data came from. I then manually set the points to match the article points (again using an online source to match the codes). I then name the labels to match the article figure and use the dummy study_color variable to make sure all colors are the same across all the plots. This was to ensure that the legend would match all the plots based on color and shape of the point.This same process was used to create the individual Heading, Stem Elongation and Tillering plots. 
+all_time_plot <- ggplot(wheatdata, aes(
+  x = Index_value,
+  y = RelativeYield,
+  shape = Time,
+  color = Id
+)) + geom_point() +
+  scale_shape_manual(values = c("Flowering" = 0, "Heading" = 12, "Stem Elongation" = 6, "Tillering" = 18))+
+  labs(title = "All Stages",
+       x = "NDVI",
+       y = "Relative Yield") +
+  scale_color_manual(values = study_color) +
+  plot_annotation(title = "All Stages")
+
+# One difference used in these individual plots was I turned the legends off since I was having trouble with getting individual legends for each plot een though shape and color matched across all of them. 
+heading_plot <- ggplot(heading_plot_data, aes(
+  x = Index_value,
+  y= RelativeYield,
+  shape = Time,
+  color = Id)) +
+  geom_point() +
+  scale_shape_manual(values = c("Heading" = 12)) +
+  labs(title = "Heading",
+       x = "NDVI",
+       y = "Relative Yield") +
+  scale_color_manual(values = study_color) +
+  theme(legend.position = "none")
+
+stem_elongation_plot <- ggplot(stem_plot_data, aes(
+  x = Index_value,
+  y= RelativeYield,
+  shape = Time,
+  color = Id)) +
+  geom_point() +
+  scale_shape_manual(values = c("Stem Elongation" = 6)) +
+  labs(title = "Stem Elongation",
+       x = "NDVI",
+       y = "Relative Yield") +
+  scale_color_manual(values = study_color) +
+  theme(legend.position = "none")
+
+
+till_plot <- ggplot(till_plot_data, aes(
+  x = Index_value,
+  y= RelativeYield,
+  shape = Time,
+  color = Id)) +
+  geom_point() +
+  scale_shape_manual(values = c("Tillering" = 18)) +
+  labs(title = "Tillering",
+       x = "NDVI",
+       y = "Relative Yield") +
+  scale_color_manual(values = study_color) +
+  theme(legend.position = "none")
+  
+# Here I am combining all the plots into one plot to match Figure 4 in the article. I manually set the x and y scales to match the article plots. the plot_layout guide was used to use the same legend for all the plots. This wasn't working for me so I turned off the legends for the individual plots except the all time plot. So that line is really just pulling that legend to use for the combined plots.
+fig4plot <- wrap_plots(all_time_plot, heading_plot, stem_elongation_plot, till_plot, ncol = 2) +
+  scale_x_continuous(limits = c(0,1), breaks = c(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)) +
+  scale_y_continuous(limits = c(0,1), breaks = c(0.0, 0.2, 0.4, 0.6, 0.8, 1.0)) +
+  plot_layout(guides = "collect")
+
+# Figure 4 replication
+fig4plot
+
+# Figure 4 from article
+#| out-width: "##%"
+knitr::include_graphics("images/Figure 4.png")
+```
+
+# Table 2 Code
+
+```{r}
+# Same line to create a nitrogen dummy variable.
+nitrogen <- c("N uptake", "NNI", "Plant N Concentration", 
+                      "Leaf N Concentration", "Leaf N Content",
+                      "Leaf N Density", "Plant N Density", 
+                      "Canopy N Content", "Plant N Content",
+                      "Leaf N Accumulation", "Plant N Accumulation")
+
+# Defining data only containing nitrogen values and yield values into separate datasets.
+nitrogen_data <- d_r |> filter(Traits %in% nitrogen)
+yield_data <- d_r |> filter(Traits == "Yield")
+
+# Function used to automatically calculates the outputs of linear models however this is calculating those outputs based on the R^2 values. It determines the Coefficient Estimate, Standard Error and p-values. It then determines the significance by marking with "**" for highly significant or "*" for moderately significant "*" based on the p values. If the p-value is above 0.05 then it just paste the value with no star. The ", 3)" in the code is to ensure that when the line is run the output is only using data that has 3 sources to pull from since basing values off of 2 data points is not the most accurate. 
+group_summary <- function(data, group_var) {
+  data |>
+    group_by(.data[[group_var]]) |>
+    summarise(
+      Esti  = round(mean(R2value), 3),
+      SE    = round(sd(R2value) / sqrt(n()), 3),
+      p     = 2 * (1 - pt(abs(mean(R2value) / (sd(R2value) / sqrt(n()))), df = n()-1)),
+      .groups = "drop"
+    ) |>
+    mutate(p_label = case_when(
+      p < 0.001 ~ "0.000**",
+      p < 0.05  ~ paste0(round(p, 3), "*"),
+      TRUE      ~ as.character(round(p, 3))
+    ))
+}
+
+# Utilizing the above function to get the values used in table 2 in the article. I could not create a suitable table so to check the values with the table from the article all that needs to be done is to look at each summary individually. Nitrogen crops lists the values for the nitrogen subheading in the table for each individual crop. The same is done for the nitrogen growth stage. This would also be done for yields. 
+group_summary(nitrogen_data, "Crop")
+group_summary(nitrogen_data, "GrowthStage")
+group_summary(yield_data, "Crop")
+group_summary(yield_data, "GrowthStage")
+
+# Table 2 from article
+#| out-width: "##%"
+knitr::include_graphics("images/Table 2.png")
+```
+
+## Summary/Discussion
+
+This was very challenging. I had to think about the data in ways I haven't had to before. It was fairly difficult getting myself oriented with the data as the authors were not clear in exactly what sheet the analysis was coming from so I had to try doing everything with multiple sheets before I found out what worked and what didn't work. For instance, I was using the first sheet of the excel file to attempt table 2 but was having trouble before realizing that I could do the analysis a lot easier utilizing the third sheet. Combining all the individual plots for Figure 2, 3 and 4 was difficult in trying to get them matched up to the article. Figure 4 was especially difficult since my first attempts were resulting combined plots with multiple legends since at first I wasn't defining shape and defining explicitly the colors to be used. This created messy plots that didn't have cohesion and I had to look up how to make them all the same. Even after specifying the colors and shapes the legends were still messed up until I tried turning them off for the individual plots and just using the legend for the all time plot. I wish I would've made the table for table 2 but the difficulty for it seemed too high for me and I kept getting lost in code. I feel like I was able to get the analysis the same as the article but some differences in plot style and dimensions may be off. The analysis seems the same for table 2 but for figure 3 there is no way of checking except by looking at the article to see if values match. These differences could've arisen based on code that was defining what data to use and the functions that I creaeted.
+
+## References
+**Paper Citation**
+
+Castilho, D., Tedesco, D., Hernandez, C. et al. A global dataset for assessing nitrogen-related plant traits using drone imagery in major field crop species. Sci Data 11, 585 (2024). https://doi.org/10.1038/s41597-024-03357-2
+
+**Other Sources Used**
+https://jmsallan.netlify.app/blog/2021-03-12-colors-and-shapes-of-points-in-ggplot2/
+
+https://www.sthda.com/english/wiki/ggplot2-point-shapes
+
+https://stackoverflow.com/questions/68925650/how-do-i-combine-multiple-plots-in-one-graph
+
+https://patchwork.data-imaginist.com/articles/guides/assembly.html
+
+https://r-graph-gallery.com/colors.html
+
+https://stackoverflow.com/questions/35618260/remove-legend-ggplot-2-2
+
+https://difiore.github.io/ada-2026/. (various modules)
